@@ -63,6 +63,15 @@ export function saveHistory(history: HistoryRecord[]): void {
   localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
 }
 
+export function getDaysOnHand(dateStr: string): number {
+  if (!dateStr) return 0;
+  const iso = dateStr.replace(' ', 'T');
+  const parsed = new Date(iso);
+  if (isNaN(parsed.getTime())) return 0;
+  const diffMs = Date.now() - parsed.getTime();
+  return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+}
+
 export function getCurrentlyIssuedItems(
   history: HistoryRecord[],
   equipmentList: Equipment[] = []

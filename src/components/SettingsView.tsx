@@ -10,7 +10,6 @@ import {
   HardDriveUpload,
   History,
   LogOut,
-  Package,
   RefreshCw,
   Trash2,
   Upload,
@@ -203,16 +202,6 @@ export function SettingsView({
           >
             <UserPlus className="w-4 h-4" />
             Добавить сотрудника
-          </button>
-
-          <button
-            id="btn-settings-manage-equipment"
-            type="button"
-            onClick={() => onNavigateToTab('equipment')}
-            className="w-full flex items-center justify-center gap-2.5 p-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm transition-all shadow-sm cursor-pointer"
-          >
-            <Package className="w-4 h-4" />
-            Управление оборудованием
           </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

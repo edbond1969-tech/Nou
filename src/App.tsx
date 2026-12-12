@@ -11,6 +11,7 @@ import {
   ExportType,
   HistoryRecord,
   IssuedItemTracking,
+  TransferPayload,
 } from './types';
 import {
   getCurrentlyIssuedItems,
@@ -23,6 +24,7 @@ import {
   saveHistory,
 } from './utils/storage';
 import { Header } from './components/Header';
+import { BottomNav } from './components/BottomNav';
 import { DashboardTiles } from './components/DashboardTiles';
 import { IssuedEquipmentView } from './components/IssuedEquipmentView';
 import { EquipmentTable } from './components/EquipmentTable';
@@ -282,14 +284,28 @@ export function App() {
     setEquipment((prev) => {
       const next = [...prev];
       for (const payload of items) {
+        const condition = payload.condition || 'ok';
         const idx = next.findIndex((e) => e.id === payload.equipmentId);
         if (idx !== -1) {
-          next[idx] = {
-            ...next[idx],
-            quantity: next[idx].quantity + payload.quantity,
-            status: 'available',
-          };
-        } else {
+          if (condition === 'written_off') {
+            next[idx] = {
+              ...next[idx],
+              status: next[idx].quantity === 0 ? 'written_off' : next[idx].status,
+            };
+          } else if (condition === 'maintenance') {
+            next[idx] = {
+              ...next[idx],
+              quantity: next[idx].quantity + payload.quantity,
+              status: 'maintenance',
+            };
+          } else {
+            next[idx] = {
+              ...next[idx],
+              quantity: next[idx].quantity + payload.quantity,
+              status: 'available',
+            };
+          }
+        } else if (condition !== 'written_off') {
           const tracked = issuedItems.find(
             (it) => it.equipmentId === payload.equipmentId
           );
@@ -307,7 +323,7 @@ export function App() {
               'Оборудование',
             model: tracked?.model || '',
             serialNumber: tracked?.serialNumber || '',
-            status: 'available',
+            status: condition === 'maintenance' ? 'maintenance' : 'available',
             quantity: payload.quantity,
             unit: 'шт',
             isConsumable: false,
@@ -320,10 +336,22 @@ export function App() {
 
     const timestamp = formatTimestamp();
     const newRecords: HistoryRecord[] = items.map((payload, idx) => {
+      const condition = payload.condition || 'ok';
       const eq = equipment.find((e) => e.id === payload.equipmentId);
       const tracked = issuedItems.find(
         (it) => it.equipmentId === payload.equipmentId
       );
+      const conditionPrefix =
+        condition === 'maintenance'
+          ? '[В ремонт]'
+          : condition === 'written_off'
+            ? '[Списано]'
+            : '';
+      const combinedNote = [conditionPrefix, payload.note]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
       return {
         id: Date.now() + idx,
         equipmentId: payload.equipmentId,
@@ -331,14 +359,53 @@ export function App() {
           eq?.inventoryNumber || tracked?.inventoryNumber || 'Б/Н',
         equipmentName: eq?.name || tracked?.equipmentName || 'Оборудование',
         employeeName: payload.employeeName,
-        action: 'Возврат',
+        action: condition === 'written_off' ? 'Списание' : 'Возврат',
         quantity: payload.quantity,
         date: timestamp,
-        note: payload.note || undefined,
+        note: combinedNote || undefined,
       };
     });
 
     setHistory((prev) => [...newRecords, ...prev]);
+  };
+
+  const handleTransferItem = (payload: TransferPayload) => {
+    const eq = equipment.find((e) => e.id === payload.equipmentId);
+    const tracked = issuedItems.find(
+      (it) =>
+        it.equipmentId === payload.equipmentId &&
+        it.employeeName === payload.fromEmployeeName
+    );
+    const inv = eq?.inventoryNumber || tracked?.inventoryNumber || 'Б/Н';
+    const eqName = eq?.name || tracked?.equipmentName || 'Оборудование';
+    const timestamp = formatTimestamp();
+    const extraNote = payload.note ? ` (${payload.note})` : '';
+
+    const returnRecord: HistoryRecord = {
+      id: Date.now(),
+      equipmentId: payload.equipmentId,
+      inventoryNumber: inv,
+      equipmentName: eqName,
+      employeeName: payload.fromEmployeeName,
+      action: 'Возврат',
+      quantity: payload.quantity,
+      date: timestamp,
+      note: `Передача коллеге → ${payload.toEmployeeName}${extraNote}`,
+    };
+
+    const issueRecord: HistoryRecord = {
+      id: Date.now() + 1,
+      equipmentId: payload.equipmentId,
+      inventoryNumber: inv,
+      equipmentName: eqName,
+      employeeName: payload.toEmployeeName,
+      action: 'Выдача',
+      quantity: payload.quantity,
+      date: timestamp,
+      note: `Принято от ${payload.fromEmployeeName}${extraNote}`,
+    };
+
+    setHistory((prev) => [issueRecord, returnRecord, ...prev]);
   };
 
   const handleSaveEquipment = (
@@ -404,7 +471,12 @@ export function App() {
         return {
           ...item,
           quantity: nextQty,
-          status: nextQty === 0 ? 'issued' : 'available',
+          status:
+            item.status === 'maintenance' || item.status === 'written_off'
+              ? item.status
+              : nextQty === 0
+                ? 'issued'
+                : 'available',
         };
       })
     );
@@ -514,21 +586,12 @@ export function App() {
         equipment={equipment}
         employees={employees}
         issuedItems={issuedItems}
-        onOpenIssueModal={() => setIsIssueOpen(true)}
-        onOpenReturnModal={() => {
-          setReturnItem(null);
-          setReturnEmployeeName(null);
-          setIsReturnOpen(true);
-        }}
         onGoBack={handleGoBack}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 md:pb-8">
         {activeTab === 'main' && (
           <DashboardTiles
-            equipment={equipment}
-            employees={employees}
-            history={history}
             issuedItems={issuedItems}
             onOpenIssueModal={() => setIsIssueOpen(true)}
             onOpenReturnModal={(preselected) => {
@@ -538,20 +601,7 @@ export function App() {
               );
               setIsReturnOpen(true);
             }}
-            onOpenImportModal={() => setIsImportOpen(true)}
-            onOpenAddEquipment={() => {
-              setEditingEquipment(null);
-              setIsAddEditOpen(true);
-            }}
-            onOpenAddEmployee={() => {
-              setEditingEmployee(null);
-              setIsAddEmployeeOpen(true);
-            }}
             onNavigateToTab={navigateToTab}
-            onEditEquipment={(item) => {
-              setEditingEquipment(item);
-              setIsAddEditOpen(true);
-            }}
           />
         )}
 
@@ -567,6 +617,7 @@ export function App() {
               );
               setIsReturnOpen(true);
             }}
+            onQuickReturnAllForEmployee={handleBatchReturn}
             onEditEquipment={(item) => {
               setEditingEquipment(item);
               setIsAddEditOpen(true);
@@ -586,7 +637,6 @@ export function App() {
               setIsAddEditOpen(true);
             }}
             onDeleteEquipment={handleDeleteEquipment}
-            onDeleteAllEquipment={handleDeleteAllEquipment}
             onOpenImportModal={() => setIsImportOpen(true)}
             onOpenExportModal={() => {
               setExportType('equipment');
@@ -661,6 +711,12 @@ export function App() {
         )}
       </main>
 
+      <BottomNav
+        activeTab={activeTab}
+        setActiveTab={navigateToTab}
+        issuedCount={issuedItems.length}
+      />
+
       <IssueModal
         isOpen={isIssueOpen}
         onClose={() => {
@@ -690,6 +746,7 @@ export function App() {
         issuedItems={issuedItems}
         employees={employees}
         onBatchReturn={handleBatchReturn}
+        onTransferItem={handleTransferItem}
         preselectedItem={returnItem}
         preselectedEmployeeName={returnEmployeeName}
       />

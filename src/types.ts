@@ -56,6 +56,8 @@ export type ActiveTab =
 
 export type ExportType = 'equipment' | 'employees' | 'history' | 'history_period';
 
+export type ReturnCondition = 'ok' | 'maintenance' | 'written_off';
+
 export interface BatchIssuePayloadItem {
   equipmentId: number;
   employeeName: string;
@@ -68,6 +70,15 @@ export interface BatchReturnPayloadItem {
   employeeName: string;
   quantity: number;
   note: string;
+  condition?: ReturnCondition;
+}
+
+export interface TransferPayload {
+  equipmentId: number;
+  fromEmployeeName: string;
+  toEmployeeName: string;
+  quantity: number;
+  note?: string;
 }
 
 export interface BackupData {

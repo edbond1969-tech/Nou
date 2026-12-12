@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   CircleCheck,
+  Clock,
   Package,
   Pen,
   RotateCcw,
   Search,
   User,
 } from 'lucide-react';
-import { Employee, Equipment, IssuedItemTracking } from '../types';
+import {
+  BatchReturnPayloadItem,
+  Employee,
+  Equipment,
+  IssuedItemTracking,
+} from '../types';
+import { getDaysOnHand } from '../utils/storage';
 import { SearchInput } from './ui/SearchInput';
 
 interface IssuedEquipmentViewProps {
@@ -15,6 +22,7 @@ interface IssuedEquipmentViewProps {
   employees: Employee[];
   issuedItems: IssuedItemTracking[];
   onOpenReturnModal: (item?: IssuedItemTracking) => void;
+  onQuickReturnAllForEmployee?: (items: BatchReturnPayloadItem[]) => void;
   onEditEquipment?: (item: Equipment) => void;
 }
 
@@ -36,6 +44,7 @@ export function IssuedEquipmentView({
   employees,
   issuedItems,
   onOpenReturnModal,
+  onQuickReturnAllForEmployee,
   onEditEquipment,
 }: IssuedEquipmentViewProps) {
   const [selectedEmployee, setSelectedEmployee] = useState('');
@@ -88,6 +97,19 @@ export function IssuedEquipmentView({
   const totalUnits = filtered.reduce((s, it) => s + it.issuedQuantity, 0);
   const hasFilters = !!(selectedEmployee || search);
 
+  const handleReturnAllFiltered = () => {
+    if (!onQuickReturnAllForEmployee || filtered.length === 0) return;
+    onQuickReturnAllForEmployee(
+      filtered.map((item) => ({
+        equipmentId: item.equipmentId,
+        employeeName: item.employeeName,
+        quantity: item.issuedQuantity,
+        note: 'Быстрая приёмка всех позиций',
+        condition: 'ok',
+      }))
+    );
+  };
+
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -97,7 +119,7 @@ export function IssuedEquipmentView({
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Просмотр и поиск выданного инструмента и техники по сотрудникам и
-            наименованиям
+            срокам на руках
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -107,6 +129,18 @@ export function IssuedEquipmentView({
           <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-900 font-semibold">
             {totalUnits} шт. на руках
           </span>
+          {selectedEmployee &&
+            filtered.length > 0 &&
+            onQuickReturnAllForEmployee && (
+              <button
+                type="button"
+                onClick={handleReturnAllFiltered}
+                className="inline-flex items-center gap-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-full shadow-2xs transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Принять всё ({totalUnits})
+              </button>
+            )}
         </div>
       </div>
 
@@ -199,16 +233,29 @@ export function IssuedEquipmentView({
                     e.inventoryNumber === item.inventoryNumber ||
                     e.id === item.equipmentId
                 );
+                const days = getDaysOnHand(item.lastIssuedDate);
 
                 return (
                   <div key={idx} className="p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-blue-900 tracking-wide text-xs bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
                         {item.inventoryNumber}
                       </span>
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900">
-                        {item.issuedQuantity} шт.
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            days >= 14
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" />
+                          {days} дн.
+                        </span>
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900">
+                          {item.issuedQuantity} шт.
+                        </span>
+                      </div>
                     </div>
 
                     <div>
@@ -250,7 +297,7 @@ export function IssuedEquipmentView({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
-                        Принять возврат
+                        Принять / Передать
                       </button>
                     </div>
                   </div>
@@ -267,7 +314,7 @@ export function IssuedEquipmentView({
                     <th className="py-3 px-4">Оборудование / Модель</th>
                     <th className="py-3 px-4">Сотрудник</th>
                     <th className="py-3 px-4">Кол-во</th>
-                    <th className="py-3 px-4">Дата выдачи</th>
+                    <th className="py-3 px-4">На руках</th>
                     <th className="py-3 px-4 text-right">Действие</th>
                   </tr>
                 </thead>
@@ -278,6 +325,7 @@ export function IssuedEquipmentView({
                         e.inventoryNumber === item.inventoryNumber ||
                         e.id === item.equipmentId
                     );
+                    const days = getDaysOnHand(item.lastIssuedDate);
 
                     return (
                       <tr
@@ -310,8 +358,22 @@ export function IssuedEquipmentView({
                             {item.issuedQuantity} шт.
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
-                          {item.lastIssuedDate}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                days >= 14
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              <Clock className="w-3 h-3" />
+                              {days} дн.
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {item.lastIssuedDate.split(' ')[0]}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
@@ -331,7 +393,7 @@ export function IssuedEquipmentView({
                               className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold rounded-lg border border-emerald-300 text-xs transition-colors cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
-                              Принять
+                              Принять / Передать
                             </button>
                           </div>
                         </td>
