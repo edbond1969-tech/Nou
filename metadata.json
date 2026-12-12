@@ -1,0 +1,6 @@
+{
+  "name": "Nou — Управление оборудованием",
+  "description": "Интерактивный визуальный макет и разбор репозитория edbond1969-tech/Nou (Capacitor Android-приложение «Управление оборудованием»).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
