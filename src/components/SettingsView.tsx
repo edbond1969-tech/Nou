@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Trash2,
   Upload,
-  UserPlus,
 } from 'lucide-react';
 import {
   ActiveTab,
@@ -30,7 +29,6 @@ interface SettingsViewProps {
   employees: Employee[];
   history: HistoryRecord[];
   onNavigateToTab: (tab: ActiveTab) => void;
-  onOpenAddEmployee: () => void;
   onOpenImportModal: () => void;
   onOpenExportModal: (type: ExportType) => void;
   onOpenArchiveModal: () => void;
@@ -45,7 +43,6 @@ export function SettingsView({
   employees,
   history,
   onNavigateToTab,
-  onOpenAddEmployee,
   onOpenImportModal,
   onOpenExportModal,
   onOpenArchiveModal,
@@ -193,16 +190,6 @@ export function SettingsView({
               Импорт
             </button>
           </div>
-
-          <button
-            id="btn-settings-add-employee"
-            type="button"
-            onClick={onOpenAddEmployee}
-            className="w-full flex items-center justify-center gap-2.5 p-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition-all shadow-sm cursor-pointer"
-          >
-            <UserPlus className="w-4 h-4" />
-            Добавить сотрудника
-          </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button

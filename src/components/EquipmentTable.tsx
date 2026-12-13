@@ -1,25 +1,24 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  ArrowRightLeft,
   Download,
   Pen,
   Plus,
   Search,
   Trash2,
   Upload,
+  User,
 } from 'lucide-react';
-import { Equipment } from '../types';
+import { Equipment, IssuedItemTracking } from '../types';
 import { SearchInput } from './ui/SearchInput';
 
 interface EquipmentTableProps {
   equipment: Equipment[];
+  issuedItems?: IssuedItemTracking[];
   onOpenAddModal: () => void;
   onEditEquipment: (item: Equipment) => void;
   onDeleteEquipment: (id: number) => void;
   onOpenImportModal: () => void;
   onOpenExportModal: () => void;
-  onQuickIssue: (item: Equipment) => void;
-  onUpdateQuantity: (id: number, delta: number) => void;
 }
 
 const normalize = (val?: string) =>
@@ -40,75 +39,122 @@ function getStatusBadge(item: Equipment) {
     return {
       label: 'В ремонте',
       classes: 'bg-orange-100 text-orange-800',
-      canIssue: false,
     };
   }
   if (item.status === 'written_off') {
     return {
       label: 'Списано',
       classes: 'bg-red-100 text-red-800',
-      canIssue: false,
     };
   }
   if (item.quantity > 0) {
     return {
       label: 'В наличии',
       classes: 'bg-emerald-100 text-emerald-800',
-      canIssue: true,
     };
   }
   return {
     label: 'Выдано',
     classes: 'bg-amber-100 text-amber-800',
-    canIssue: false,
   };
 }
 
 export function EquipmentTable({
   equipment,
+  issuedItems = [],
   onOpenAddModal,
   onEditEquipment,
   onDeleteEquipment,
   onOpenImportModal,
   onOpenExportModal,
-  onQuickIssue,
-  onUpdateQuantity,
 }: EquipmentTableProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<
     'all' | 'available' | 'issued' | 'consumable' | 'maintenance'
   >('all');
+  const [selectedEmployee, setSelectedEmployee] = useState('');
+
+  const holdersByEquipment = useMemo(() => {
+    const map = new Map<number, IssuedItemTracking[]>();
+    for (const issued of issuedItems) {
+      const matched =
+        equipment.find((e) => e.id === issued.equipmentId) ||
+        equipment.find((e) => e.inventoryNumber === issued.inventoryNumber);
+      if (!matched) continue;
+      const list = map.get(matched.id) || [];
+      list.push(issued);
+      map.set(matched.id, list);
+    }
+    return map;
+  }, [equipment, issuedItems]);
+
+  const employeesWithEquipment = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const issued of issuedItems) {
+      counts.set(
+        issued.employeeName,
+        (counts.get(issued.employeeName) || 0) + 1
+      );
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  }, [issuedItems]);
+
+  const getHoldersLabel = (itemId: number) => {
+    const holders = holdersByEquipment.get(itemId) || [];
+    if (holders.length === 0) return '';
+    if (holders.length === 1) {
+      return holders[0].employeeName;
+    }
+    return holders
+      .map((h) => `${h.employeeName} (${h.issuedQuantity} шт.)`)
+      .join(', ');
+  };
 
   const q = normalize(search);
 
-  const filtered = equipment.filter((item) => {
-    if (
-      filter === 'available' &&
-      (item.quantity <= 0 ||
-        item.status === 'maintenance' ||
-        item.status === 'written_off')
-    )
-      return false;
-    if (filter === 'issued' && item.quantity > 0) return false;
-    if (filter === 'consumable' && !item.isConsumable) return false;
-    if (filter === 'maintenance' && item.status !== 'maintenance') return false;
-    if (!q) return true;
-    const haystack = [
-      item.inventoryNumber,
-      item.name,
-      item.model,
-      item.serialNumber,
-    ]
-      .map(normalize)
-      .join(' ');
-    return haystack.includes(q);
-  });
+  const filtered = useMemo(() => {
+    return equipment.filter((item) => {
+      const holders = holdersByEquipment.get(item.id) || [];
+      if (
+        filter === 'available' &&
+        (item.quantity <= 0 ||
+          item.status === 'maintenance' ||
+          item.status === 'written_off')
+      )
+        return false;
+      if (filter === 'issued' && holders.length === 0 && item.quantity > 0)
+        return false;
+      if (filter === 'consumable' && !item.isConsumable) return false;
+      if (filter === 'maintenance' && item.status !== 'maintenance') return false;
+      if (
+        selectedEmployee &&
+        !holders.some((h) => h.employeeName === selectedEmployee)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        item.inventoryNumber,
+        item.name,
+        item.model,
+        item.serialNumber,
+        ...holders.map((h) => h.employeeName),
+      ]
+        .map(normalize)
+        .join(' ');
+      return haystack.includes(q);
+    });
+  }, [equipment, holdersByEquipment, filter, selectedEmployee, q]);
 
   const availableCount = equipment.filter(
     (e) =>
       e.quantity > 0 && e.status !== 'maintenance' && e.status !== 'written_off'
   ).length;
-  const issuedCount = equipment.filter((e) => e.quantity === 0).length;
+  const issuedCount = equipment.filter(
+    (e) => (holdersByEquipment.get(e.id)?.length || 0) > 0 || e.quantity === 0
+  ).length;
   const consumableCount = equipment.filter((e) => e.isConsumable).length;
   const maintenanceCount = equipment.filter(
     (e) => e.status === 'maintenance'
@@ -158,14 +204,34 @@ export function EquipmentTable({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="flex-1 max-w-md">
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Поиск по инв. номеру, названию, модели или S/N..."
-              icon={Search}
-            />
+        <div className="flex flex-col gap-3 pt-2 border-t border-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Поиск по инв. №, названию, сотруднику..."
+                icon={Search}
+              />
+            </div>
+            <div className="relative">
+              <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <select
+                value={selectedEmployee}
+                onChange={(e) => setSelectedEmployee(e.target.value)}
+                aria-label="Фильтр по сотруднику"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-hidden text-slate-800"
+              >
+                <option value="">
+                  Все сотрудники ({employeesWithEquipment.length})
+                </option>
+                {employeesWithEquipment.map((emp) => (
+                  <option key={emp.name} value={emp.name}>
+                    {emp.name} ({emp.count} поз.)
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
             <button
@@ -245,6 +311,7 @@ export function EquipmentTable({
             <div className="md:hidden divide-y divide-slate-100">
               {filtered.map((item) => {
                 const badge = getStatusBadge(item);
+                const holdersText = getHoldersLabel(item.id);
                 return (
                   <div
                     key={item.id}
@@ -297,11 +364,22 @@ export function EquipmentTable({
                             </span>
                           </div>
                         )}
+                        {holdersText && (
+                          <div className="pt-1 flex items-center gap-1.5 text-amber-800 font-medium">
+                            <User className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>
+                              На руках:{' '}
+                              <strong className="font-semibold">
+                                {holdersText}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-1 border-t border-slate-100 gap-2">
-                      <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg">
+                      <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg">
                         <span className="text-xs text-slate-500">Остаток:</span>
                         <span
                           className={`font-bold text-xs ${
@@ -312,37 +390,18 @@ export function EquipmentTable({
                         >
                           {item.quantity} {item.unit}
                         </span>
-                        <div className="flex items-center ml-1 border-l border-slate-200 pl-1">
-                          <button
-                            type="button"
-                            onClick={() => onUpdateQuantity(item.id, -1)}
-                            disabled={item.quantity <= 0}
-                            className="px-1 text-xs text-slate-600 hover:bg-slate-200 rounded disabled:opacity-30 cursor-pointer"
-                          >
-                            -
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateQuantity(item.id, 1)}
-                            className="px-1 text-xs text-slate-600 hover:bg-slate-200 rounded cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {badge.canIssue && (
-                          <button
-                            type="button"
-                            onClick={() => onQuickIssue(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                            title="Выдать сотруднику"
-                          >
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
-                            Выдать
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => onEditEquipment(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                          title="Редактировать"
+                        >
+                          <Pen className="w-3.5 h-3.5" />
+                          Карточка
+                        </button>
                         <button
                           type="button"
                           onClick={() => onDeleteEquipment(item.id)}
@@ -375,6 +434,7 @@ export function EquipmentTable({
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {filtered.map((item) => {
                     const badge = getStatusBadge(item);
+                    const holdersText = getHoldersLabel(item.id);
                     return (
                       <tr
                         key={item.id}
@@ -437,25 +497,6 @@ export function EquipmentTable({
                             <span className="text-slate-500 text-xs">
                               {item.unit}
                             </span>
-                            <div className="flex items-center ml-2 border border-slate-200 rounded">
-                              <button
-                                type="button"
-                                onClick={() => onUpdateQuantity(item.id, -1)}
-                                disabled={item.quantity <= 0}
-                                className="px-1.5 py-0.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
-                                title="Уменьшить остаток на 1"
-                              >
-                                -
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onUpdateQuantity(item.id, 1)}
-                                className="px-1.5 py-0.5 text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
-                                title="Увеличить остаток на 1"
-                              >
-                                +
-                              </button>
-                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-4">
@@ -464,19 +505,14 @@ export function EquipmentTable({
                           >
                             {badge.label}
                           </span>
+                          {holdersText && (
+                            <div className="mt-1 text-[11px] font-medium text-amber-800">
+                              На руках: {holdersText}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {badge.canIssue && (
-                              <button
-                                type="button"
-                                onClick={() => onQuickIssue(item)}
-                                className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                                title="Выдать сотруднику"
-                              >
-                                <ArrowRightLeft className="w-3.5 h-3.5" />
-                              </button>
-                            )}
                             <button
                               type="button"
                               onClick={() => onEditEquipment(item)}

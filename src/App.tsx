@@ -32,7 +32,6 @@ import { EmployeesView } from './components/EmployeesView';
 import { HistoryView } from './components/HistoryView';
 import { SettingsView } from './components/SettingsView';
 import { IssueModal } from './components/IssueModal';
-import { ReturnModal } from './components/ReturnModal';
 import { AddEditEquipmentModal } from './components/AddEditEquipmentModal';
 import { AddEmployeeModal } from './components/AddEmployeeModal';
 import { CsvImportModal } from './components/CsvImportModal';
@@ -63,13 +62,9 @@ export function App() {
 
   const [isIssueOpen, setIsIssueOpen] = useState(false);
   const [issueEmployeeId, setIssueEmployeeId] = useState<number | null>(null);
-  const [issueEquipmentId, setIssueEquipmentId] = useState<number | null>(null);
 
-  const [isReturnOpen, setIsReturnOpen] = useState(false);
-  const [returnItem, setReturnItem] = useState<IssuedItemTracking | null>(null);
-  const [returnEmployeeName, setReturnEmployeeName] = useState<string | null>(
-    null
-  );
+  const [initialTransferItem, setInitialTransferItem] =
+    useState<IssuedItemTracking | null>(null);
 
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
   const [editingEquipment, setEditingEquipment] = useState<Equipment | null>(
@@ -112,13 +107,6 @@ export function App() {
     if (isIssueOpen) {
       setIsIssueOpen(false);
       setIssueEmployeeId(null);
-      setIssueEquipmentId(null);
-      return;
-    }
-    if (isReturnOpen) {
-      setIsReturnOpen(false);
-      setReturnItem(null);
-      setReturnEmployeeName(null);
       return;
     }
     if (isAddEditOpen) {
@@ -204,7 +192,6 @@ export function App() {
   useEffect(() => {
     const hasModal =
       isIssueOpen ||
-      isReturnOpen ||
       isAddEditOpen ||
       isAddEmployeeOpen ||
       isImportOpen ||
@@ -219,7 +206,6 @@ export function App() {
   }, [
     activeTab,
     isIssueOpen,
-    isReturnOpen,
     isAddEditOpen,
     isAddEmployeeOpen,
     isImportOpen,
@@ -463,25 +449,6 @@ export function App() {
     setEquipment([]);
   };
 
-  const handleUpdateQuantity = (id: number, delta: number) => {
-    setEquipment((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const nextQty = Math.max(0, item.quantity + delta);
-        return {
-          ...item,
-          quantity: nextQty,
-          status:
-            item.status === 'maintenance' || item.status === 'written_off'
-              ? item.status
-              : nextQty === 0
-                ? 'issued'
-                : 'available',
-        };
-      })
-    );
-  };
-
   const handleSaveEmployee = (
     empData: Omit<Employee, 'id'>,
     editId?: number
@@ -594,13 +561,21 @@ export function App() {
           <DashboardTiles
             issuedItems={issuedItems}
             onOpenIssueModal={() => setIsIssueOpen(true)}
-            onOpenReturnModal={(preselected) => {
-              setReturnItem(preselected || null);
-              setReturnEmployeeName(
-                preselected ? preselected.employeeName : null
-              );
-              setIsReturnOpen(true);
+            onOpenTransferInIssued={(item) => {
+              setInitialTransferItem(item);
+              navigateToTab('issued');
             }}
+            onQuickReturnItem={(item) =>
+              handleBatchReturn([
+                {
+                  equipmentId: item.equipmentId,
+                  employeeName: item.employeeName,
+                  quantity: item.issuedQuantity,
+                  note: 'Быстрый возврат с главной',
+                  condition: 'ok',
+                },
+              ])
+            }
             onNavigateToTab={navigateToTab}
           />
         )}
@@ -610,24 +585,17 @@ export function App() {
             equipment={equipment}
             employees={employees}
             issuedItems={issuedItems}
-            onOpenReturnModal={(preselected) => {
-              setReturnItem(preselected || null);
-              setReturnEmployeeName(
-                preselected ? preselected.employeeName : null
-              );
-              setIsReturnOpen(true);
-            }}
-            onQuickReturnAllForEmployee={handleBatchReturn}
-            onEditEquipment={(item) => {
-              setEditingEquipment(item);
-              setIsAddEditOpen(true);
-            }}
+            onBatchReturn={handleBatchReturn}
+            onTransferItem={handleTransferItem}
+            initialTransferItem={initialTransferItem}
+            onClearInitialTransferItem={() => setInitialTransferItem(null)}
           />
         )}
 
         {activeTab === 'equipment' && (
           <EquipmentTable
             equipment={equipment}
+            issuedItems={issuedItems}
             onOpenAddModal={() => {
               setEditingEquipment(null);
               setIsAddEditOpen(true);
@@ -642,19 +610,12 @@ export function App() {
               setExportType('equipment');
               setIsExportOpen(true);
             }}
-            onQuickIssue={(item) => {
-              setIssueEquipmentId(item.id);
-              setIsIssueOpen(true);
-            }}
-            onUpdateQuantity={handleUpdateQuantity}
           />
         )}
 
         {activeTab === 'employees' && (
           <EmployeesView
             employees={employees}
-            issuedItems={issuedItems}
-            equipment={equipment}
             onOpenAddEmployee={() => {
               setEditingEmployee(null);
               setIsAddEmployeeOpen(true);
@@ -664,15 +625,6 @@ export function App() {
               setIsAddEmployeeOpen(true);
             }}
             onDeleteEmployee={handleDeleteEmployee}
-            onIssueToEmployee={(emp) => {
-              setIssueEmployeeId(emp.id);
-              setIsIssueOpen(true);
-            }}
-            onReturnFromEmployee={(emp) => {
-              setReturnItem(null);
-              setReturnEmployeeName(emp.name);
-              setIsReturnOpen(true);
-            }}
           />
         )}
 
@@ -693,10 +645,6 @@ export function App() {
             employees={employees}
             history={history}
             onNavigateToTab={navigateToTab}
-            onOpenAddEmployee={() => {
-              setEditingEmployee(null);
-              setIsAddEmployeeOpen(true);
-            }}
             onOpenImportModal={() => setIsImportOpen(true)}
             onOpenExportModal={(type) => {
               setExportType(type);
@@ -722,7 +670,6 @@ export function App() {
         onClose={() => {
           setIsIssueOpen(false);
           setIssueEmployeeId(null);
-          setIssueEquipmentId(null);
         }}
         equipment={equipment}
         employees={employees}
@@ -733,22 +680,6 @@ export function App() {
           setIsAddEmployeeOpen(true);
         }}
         preselectedEmployeeId={issueEmployeeId}
-        preselectedEquipmentId={issueEquipmentId}
-      />
-
-      <ReturnModal
-        isOpen={isReturnOpen}
-        onClose={() => {
-          setIsReturnOpen(false);
-          setReturnItem(null);
-          setReturnEmployeeName(null);
-        }}
-        issuedItems={issuedItems}
-        employees={employees}
-        onBatchReturn={handleBatchReturn}
-        onTransferItem={handleTransferItem}
-        preselectedItem={returnItem}
-        preselectedEmployeeName={returnEmployeeName}
       />
 
       <AddEditEquipmentModal
