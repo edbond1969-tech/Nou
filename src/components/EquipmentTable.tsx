@@ -76,10 +76,18 @@ export function EquipmentTable({
 
   const holdersByEquipment = useMemo(() => {
     const map = new Map<number, IssuedItemTracking[]>();
+    const isRealInv = (inv?: string) => {
+      const n = (inv || '').trim().toLowerCase();
+      return Boolean(n && n !== 'б/н' && n !== 'бн' && n !== 'нет' && n !== 'н/д' && n !== '-' && n !== '—');
+    };
     for (const issued of issuedItems) {
       const matched =
-        equipment.find((e) => e.id === issued.equipmentId) ||
-        equipment.find((e) => e.inventoryNumber === issued.inventoryNumber);
+        (issued.equipmentId > 0
+          ? equipment.find((e) => e.id === issued.equipmentId)
+          : undefined) ||
+        (isRealInv(issued.inventoryNumber)
+          ? equipment.find((e) => e.inventoryNumber === issued.inventoryNumber)
+          : undefined);
       if (!matched) continue;
       const list = map.get(matched.id) || [];
       list.push(issued);

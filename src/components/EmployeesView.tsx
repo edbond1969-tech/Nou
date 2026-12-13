@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   Building,
+  Building2,
+  Loader2,
   Mail,
   Pen,
   Phone,
@@ -13,6 +15,10 @@ import { SearchInput } from './ui/SearchInput';
 
 interface EmployeesViewProps {
   employees: Employee[];
+  isBitrixConnected: boolean;
+  isBitrixSyncing?: boolean;
+  onSyncBitrixEmployees: () => void;
+  onOpenBitrixModal: () => void;
   onOpenAddEmployee: () => void;
   onEditEmployee: (emp: Employee) => void;
   onDeleteEmployee: (id: number) => void;
@@ -20,6 +26,10 @@ interface EmployeesViewProps {
 
 export function EmployeesView({
   employees,
+  isBitrixConnected,
+  isBitrixSyncing = false,
+  onSyncBitrixEmployees,
+  onOpenBitrixModal,
   onOpenAddEmployee,
   onEditEmployee,
   onDeleteEmployee,
@@ -47,8 +57,8 @@ export function EmployeesView({
             Список сотрудников, должности, отделы и контактные данные
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="w-full sm:w-64">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-full sm:w-56">
             <SearchInput
               value={search}
               onChange={setSearch}
@@ -58,8 +68,21 @@ export function EmployeesView({
           </div>
           <button
             type="button"
+            onClick={isBitrixConnected ? onSyncBitrixEmployees : onOpenBitrixModal}
+            disabled={isBitrixSyncing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+          >
+            {isBitrixSyncing ? (
+              <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+            ) : (
+              <Building2 className="w-4 h-4 text-blue-700" />
+            )}
+            Из Битрикс24
+          </button>
+          <button
+            type="button"
             onClick={onOpenAddEmployee}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" />
             Добавить

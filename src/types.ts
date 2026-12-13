@@ -19,6 +19,28 @@ export interface Employee {
   department: string;
   phone: string;
   email: string;
+  bitrixId?: number;
+}
+
+export interface BitrixConfig {
+  webhookUrl: string;
+  useServerEnv: boolean;
+  listId: string;
+  listName: string;
+  autoSyncWarehouse: boolean;
+  notifyEmployeeOnIssue: boolean;
+  postToFeed: boolean;
+  lastSyncAt: string;
+  lastSyncSummary: string;
+  portalUser: string;
+  portalDomain: string;
+  grantedScopes: string[];
+}
+
+export interface BitrixListSummary {
+  id: string;
+  name: string;
+  code: string;
 }
 
 export type HistoryAction = 'Выдача' | 'Возврат' | 'Поступление' | 'Списание';

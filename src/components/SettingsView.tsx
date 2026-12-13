@@ -2,32 +2,43 @@ import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  Building2,
   Check,
   CircleAlert,
+  CloudUpload,
   Download,
   FileSpreadsheet,
   HardDriveDownload,
   HardDriveUpload,
   History,
+  Loader2,
   LogOut,
   RefreshCw,
   Trash2,
   Upload,
+  Users,
 } from 'lucide-react';
 import {
   ActiveTab,
   BackupData,
+  BitrixConfig,
   Employee,
   Equipment,
   ExportType,
   HistoryRecord,
 } from '../types';
 import { shareBackup } from '../utils/backup';
+import { isBitrixConfigured } from '../utils/bitrix24';
 
 interface SettingsViewProps {
   equipment: Equipment[];
   employees: Employee[];
   history: HistoryRecord[];
+  bitrixConfig: BitrixConfig;
+  isBitrixSyncing?: boolean;
+  onOpenBitrixModal: () => void;
+  onSyncBitrixEmployees: () => Promise<void>;
+  onSyncBitrixWarehouse: () => Promise<void>;
   onNavigateToTab: (tab: ActiveTab) => void;
   onOpenImportModal: () => void;
   onOpenExportModal: (type: ExportType) => void;
@@ -42,6 +53,11 @@ export function SettingsView({
   equipment,
   employees,
   history,
+  bitrixConfig,
+  isBitrixSyncing = false,
+  onOpenBitrixModal,
+  onSyncBitrixEmployees,
+  onSyncBitrixWarehouse,
   onNavigateToTab,
   onOpenImportModal,
   onOpenExportModal,
@@ -111,6 +127,8 @@ export function SettingsView({
     e.target.value = '';
   };
 
+  const bitrixReady = isBitrixConfigured(bitrixConfig);
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       {notice && (
@@ -137,6 +155,92 @@ export function SettingsView({
         accept=".json"
         className="hidden"
       />
+
+      {/* Блок Битрикс24 */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                Битрикс24 Профессионал
+              </h2>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {bitrixReady ? (
+                  <>
+                    <span className="font-semibold text-emerald-700">
+                      Подключено
+                    </span>
+                    {bitrixConfig.portalDomain ? (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>{bitrixConfig.portalDomain}</span>
+                      </>
+                    ) : null}
+                    {bitrixConfig.listName ? (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>Список: {bitrixConfig.listName}</span>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  'Сотрудники из Битрикс24, общий список склада и уведомления при выдаче'
+                )}
+              </div>
+            </div>
+          </div>
+
+          <button
+            id="btn-settings-bitrix24"
+            type="button"
+            onClick={onOpenBitrixModal}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {bitrixReady ? 'Настройки Битрикс24' : 'Подключить Битрикс24'}
+          </button>
+        </div>
+
+        {bitrixReady && (
+          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-slate-500 tabular-nums">
+              {bitrixConfig.lastSyncAt
+                ? `${bitrixConfig.lastSyncSummary || 'Синхронизация'} · ${bitrixConfig.lastSyncAt}`
+                : 'Готово к синхронизации с порталом'}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onSyncBitrixEmployees}
+                disabled={isBitrixSyncing}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isBitrixSyncing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Users className="w-3.5 h-3.5 text-blue-700" />
+                )}
+                Обновить сотрудников
+              </button>
+              <button
+                type="button"
+                onClick={onSyncBitrixWarehouse}
+                disabled={isBitrixSyncing}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isBitrixSyncing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CloudUpload className="w-3.5 h-3.5" />
+                )}
+                Выгрузить склад
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs">
         <div className="text-center max-w-lg mx-auto mb-6">

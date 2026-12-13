@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { CircleAlert, LogOut } from 'lucide-react';
+import { Check, CircleAlert, LogOut } from 'lucide-react';
 import {
   ActiveTab,
   BackupData,
   BatchIssuePayloadItem,
   BatchReturnPayloadItem,
+  BitrixConfig,
   Employee,
   Equipment,
   ExportType,
@@ -23,6 +24,17 @@ import {
   saveEquipment,
   saveHistory,
 } from './utils/storage';
+import {
+  ensureBitrixWarehouseList,
+  fetchBitrixEmployees,
+  getServerBitrixStatus,
+  isBitrixConfigured,
+  loadBitrixConfig,
+  mergeBitrixEmployees,
+  notifyBitrixOnIssue,
+  pushWarehouseToBitrix,
+  saveBitrixConfig,
+} from './utils/bitrix24';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { DashboardTiles } from './components/DashboardTiles';
@@ -38,6 +50,8 @@ import { CsvImportModal } from './components/CsvImportModal';
 import { ExportModal } from './components/ExportModal';
 import { ArchiveHistoryModal } from './components/ArchiveHistoryModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
+import { Bitrix24Modal } from './components/Bitrix24Modal';
+import { PostIssueModal, PostIssueSummary } from './components/PostIssueModal';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 
 export function App() {
@@ -45,6 +59,17 @@ export function App() {
   const [equipment, setEquipment] = useState<Equipment[]>(() => loadEquipment());
   const [employees, setEmployees] = useState<Employee[]>(() => loadEmployees());
   const [history, setHistory] = useState<HistoryRecord[]>(() => loadHistory());
+  const [bitrixConfig, setBitrixConfig] = useState<BitrixConfig>(() =>
+    loadBitrixConfig()
+  );
+  const [isBitrixOpen, setIsBitrixOpen] = useState(false);
+  const [isBitrixSyncing, setIsBitrixSyncing] = useState(false);
+  const [bitrixToast, setBitrixToast] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [postIssueSummary, setPostIssueSummary] =
+    useState<PostIssueSummary | null>(null);
 
   const issuedItems = getCurrentlyIssuedItems(history, equipment);
 
@@ -59,6 +84,23 @@ export function App() {
   useEffect(() => {
     saveHistory(history);
   }, [history]);
+
+  useEffect(() => {
+    getServerBitrixStatus().then((st) => {
+      if (st.serverConfigured) {
+        setBitrixConfig((prev) => {
+          if (prev.useServerEnv || prev.webhookUrl) return prev;
+          const next = {
+            ...prev,
+            useServerEnv: true,
+            portalDomain: st.serverDomain || prev.portalDomain,
+          };
+          saveBitrixConfig(next);
+          return next;
+        });
+      }
+    });
+  }, []);
 
   const [isIssueOpen, setIsIssueOpen] = useState(false);
   const [issueEmployeeId, setIssueEmployeeId] = useState<number | null>(null);
@@ -96,6 +138,14 @@ export function App() {
   };
 
   const handleGoBack = () => {
+    if (postIssueSummary) {
+      setPostIssueSummary(null);
+      return;
+    }
+    if (isBitrixOpen) {
+      setIsBitrixOpen(false);
+      return;
+    }
     if (noticeModal) {
       setNoticeModal(null);
       return;
@@ -192,6 +242,8 @@ export function App() {
   useEffect(() => {
     const hasModal =
       isIssueOpen ||
+      isBitrixOpen ||
+      !!postIssueSummary ||
       isAddEditOpen ||
       isAddEmployeeOpen ||
       isImportOpen ||
@@ -206,6 +258,8 @@ export function App() {
   }, [
     activeTab,
     isIssueOpen,
+    isBitrixOpen,
+    postIssueSummary,
     isAddEditOpen,
     isAddEmployeeOpen,
     isImportOpen,
@@ -213,6 +267,101 @@ export function App() {
     isArchiveOpen,
     isExitConfirmOpen,
   ]);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setBitrixToast({ text, type });
+    setTimeout(() => setBitrixToast(null), 4500);
+  };
+
+  const nowHumanStamp = () => {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  const handleSyncBitrixEmployees = async () => {
+    if (!isBitrixConfigured(bitrixConfig)) {
+      setIsBitrixOpen(true);
+      return;
+    }
+    setIsBitrixSyncing(true);
+    try {
+      const incoming = await fetchBitrixEmployees(bitrixConfig);
+      const merged = mergeBitrixEmployees(employees, incoming);
+      setEmployees(merged.employees);
+      const nextCfg: BitrixConfig = {
+        ...bitrixConfig,
+        lastSyncAt: nowHumanStamp(),
+        lastSyncSummary: `Сотрудники: +${merged.added}, обновл. ${merged.updated}`,
+      };
+      setBitrixConfig(nextCfg);
+      saveBitrixConfig(nextCfg);
+      showToast(
+        `Сотрудники из Битрикс24 обновлены: всего ${incoming.length} (добавлено ${merged.added})`
+      );
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Ошибка синхронизации сотрудников с Битрикс24',
+        'error'
+      );
+    } finally {
+      setIsBitrixSyncing(false);
+    }
+  };
+
+  const handleSyncBitrixWarehouse = async (
+    targetEquip: Equipment[] = equipment,
+    targetHistory: HistoryRecord[] = history,
+    silent = false
+  ) => {
+    if (!isBitrixConfigured(bitrixConfig)) {
+      if (!silent) setIsBitrixOpen(true);
+      return;
+    }
+    if (!silent) setIsBitrixSyncing(true);
+    try {
+      let activeCfg = bitrixConfig;
+      if (!activeCfg.listId) {
+        const ensured = await ensureBitrixWarehouseList(activeCfg);
+        activeCfg = {
+          ...activeCfg,
+          listId: ensured.listId,
+          listName: ensured.listName,
+        };
+      }
+      const nextIssued = getCurrentlyIssuedItems(targetHistory, targetEquip);
+      const res = await pushWarehouseToBitrix(
+        activeCfg,
+        targetEquip,
+        nextIssued
+      );
+      const nextCfg: BitrixConfig = {
+        ...activeCfg,
+        lastSyncAt: nowHumanStamp(),
+        lastSyncSummary: `Склад выгружен: ${res.total} поз.`,
+      };
+      setBitrixConfig(nextCfg);
+      saveBitrixConfig(nextCfg);
+      if (!silent) {
+        showToast(
+          `Склад выгружен в Битрикс24: ${res.total} поз. (новых ${res.created}, обновл. ${res.updated})`
+        );
+      }
+    } catch (err: unknown) {
+      if (!silent) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'Не удалось выгрузить склад в Битрикс24',
+          'error'
+        );
+      }
+    } finally {
+      if (!silent) setIsBitrixSyncing(false);
+    }
+  };
 
   const formatTimestamp = () => {
     const now = new Date();
@@ -229,21 +378,17 @@ export function App() {
   const handleBatchIssue = (items: BatchIssuePayloadItem[]) => {
     if (!items || items.length === 0) return;
 
-    setEquipment((prev) => {
-      const next = [...prev];
-      for (const payload of items) {
-        const idx = next.findIndex((e) => e.id === payload.equipmentId);
-        if (idx !== -1) {
-          const remaining = Math.max(0, next[idx].quantity - payload.quantity);
-          next[idx] = {
-            ...next[idx],
-            quantity: remaining,
-            status: remaining === 0 ? 'issued' : next[idx].status,
-          };
-        }
-      }
-      return next;
+    const nextEquip = equipment.map((e) => {
+      const payload = items.find((p) => p.equipmentId === e.id);
+      if (!payload) return e;
+      const remaining = Math.max(0, e.quantity - payload.quantity);
+      return {
+        ...e,
+        quantity: remaining,
+        status: remaining === 0 ? ('issued' as const) : e.status,
+      };
     });
+    setEquipment(nextEquip);
 
     const timestamp = formatTimestamp();
     const newRecords: HistoryRecord[] = items.map((payload, idx) => {
@@ -261,64 +406,147 @@ export function App() {
       };
     });
 
-    setHistory((prev) => [...newRecords, ...prev]);
+    const nextHistory = [...newRecords, ...history];
+    setHistory(nextHistory);
+
+    const recipientName = items[0].employeeName;
+    const recipientEmp: Employee = employees.find(
+      (e) => e.name === recipientName
+    ) || {
+      id: 0,
+      name: recipientName,
+      position: '',
+      department: '',
+      phone: '',
+      email: '',
+    };
+
+    const bitrixEnabled = isBitrixConfigured(bitrixConfig);
+    setPostIssueSummary({
+      employee: recipientEmp,
+      items,
+      bitrixStatus: bitrixEnabled ? 'pending' : 'off',
+      bitrixText: bitrixEnabled
+        ? 'Синхронизация с Битрикс24...'
+        : '',
+    });
+
+    if (bitrixEnabled) {
+      (async () => {
+        const parts: string[] = [];
+        let hasErr = false;
+
+        try {
+          const notifyRes = await notifyBitrixOnIssue(
+            bitrixConfig,
+            recipientEmp,
+            items,
+            nextEquip
+          );
+          if (notifyRes.notified) parts.push('уведомление отправлено');
+          if (notifyRes.postedToFeed) parts.push('опубликовано в ленте');
+          if (notifyRes.warning) {
+            hasErr = true;
+            parts.push(notifyRes.warning);
+          }
+        } catch (err: unknown) {
+          hasErr = true;
+          parts.push(
+            err instanceof Error ? err.message : 'ошибка уведомления'
+          );
+        }
+
+        if (bitrixConfig.autoSyncWarehouse && bitrixConfig.listId) {
+          try {
+            const nextIssued = getCurrentlyIssuedItems(nextHistory, nextEquip);
+            await pushWarehouseToBitrix(bitrixConfig, nextEquip, nextIssued);
+            const updatedCfg: BitrixConfig = {
+              ...bitrixConfig,
+              lastSyncAt: nowHumanStamp(),
+              lastSyncSummary: `Склад обновлён после выдачи (${nextEquip.length} поз.)`,
+            };
+            setBitrixConfig(updatedCfg);
+            saveBitrixConfig(updatedCfg);
+            parts.push('склад в Битрикс24 обновлён');
+          } catch (err: unknown) {
+            hasErr = true;
+            parts.push(
+              err instanceof Error ? err.message : 'ошибка обновления списка'
+            );
+          }
+        }
+
+        setPostIssueSummary((prev) =>
+          prev
+            ? {
+                ...prev,
+                bitrixStatus: hasErr ? 'error' : 'done',
+                bitrixText:
+                  parts.length > 0
+                    ? `Битрикс24: ${parts.join(' · ')}`
+                    : 'Битрикс24 подключён',
+              }
+            : null
+        );
+      })();
+    }
   };
 
   const handleBatchReturn = (items: BatchReturnPayloadItem[]) => {
     if (!items || items.length === 0) return;
 
-    setEquipment((prev) => {
-      const next = [...prev];
-      for (const payload of items) {
-        const condition = payload.condition || 'ok';
-        const idx = next.findIndex((e) => e.id === payload.equipmentId);
-        if (idx !== -1) {
-          if (condition === 'written_off') {
-            next[idx] = {
-              ...next[idx],
-              status: next[idx].quantity === 0 ? 'written_off' : next[idx].status,
-            };
-          } else if (condition === 'maintenance') {
-            next[idx] = {
-              ...next[idx],
-              quantity: next[idx].quantity + payload.quantity,
-              status: 'maintenance',
-            };
-          } else {
-            next[idx] = {
-              ...next[idx],
-              quantity: next[idx].quantity + payload.quantity,
-              status: 'available',
-            };
-          }
-        } else if (condition !== 'written_off') {
-          const tracked = issuedItems.find(
-            (it) => it.equipmentId === payload.equipmentId
-          );
-          const histMatch = history.find(
-            (h) =>
-              h.equipmentId === payload.equipmentId && h.action === 'Выдача'
-          );
-          const restored: Equipment = {
-            id: payload.equipmentId,
-            inventoryNumber:
-              tracked?.inventoryNumber || histMatch?.inventoryNumber || 'Б/Н',
-            name:
-              tracked?.equipmentName ||
-              histMatch?.equipmentName ||
-              'Оборудование',
-            model: tracked?.model || '',
-            serialNumber: tracked?.serialNumber || '',
-            status: condition === 'maintenance' ? 'maintenance' : 'available',
-            quantity: payload.quantity,
-            unit: 'шт',
-            isConsumable: false,
+    const nextEquip = [...equipment];
+    for (const payload of items) {
+      const condition = payload.condition || 'ok';
+      const idx = nextEquip.findIndex((e) => e.id === payload.equipmentId);
+      if (idx !== -1) {
+        if (condition === 'written_off') {
+          nextEquip[idx] = {
+            ...nextEquip[idx],
+            status:
+              nextEquip[idx].quantity === 0
+                ? 'written_off'
+                : nextEquip[idx].status,
           };
-          next.push(restored);
+        } else if (condition === 'maintenance') {
+          nextEquip[idx] = {
+            ...nextEquip[idx],
+            quantity: nextEquip[idx].quantity + payload.quantity,
+            status: 'maintenance',
+          };
+        } else {
+          nextEquip[idx] = {
+            ...nextEquip[idx],
+            quantity: nextEquip[idx].quantity + payload.quantity,
+            status: 'available',
+          };
         }
+      } else if (condition !== 'written_off') {
+        const tracked = issuedItems.find(
+          (it) => it.equipmentId === payload.equipmentId
+        );
+        const histMatch = history.find(
+          (h) =>
+            h.equipmentId === payload.equipmentId && h.action === 'Выдача'
+        );
+        nextEquip.push({
+          id: payload.equipmentId,
+          inventoryNumber:
+            tracked?.inventoryNumber || histMatch?.inventoryNumber || 'Б/Н',
+          name:
+            tracked?.equipmentName ||
+            histMatch?.equipmentName ||
+            'Оборудование',
+          model: tracked?.model || '',
+          serialNumber: tracked?.serialNumber || '',
+          status: condition === 'maintenance' ? 'maintenance' : 'available',
+          quantity: payload.quantity,
+          unit: 'шт',
+          isConsumable: false,
+        });
       }
-      return next;
-    });
+    }
+    setEquipment(nextEquip);
 
     const timestamp = formatTimestamp();
     const newRecords: HistoryRecord[] = items.map((payload, idx) => {
@@ -352,7 +580,16 @@ export function App() {
       };
     });
 
-    setHistory((prev) => [...newRecords, ...prev]);
+    const nextHistory = [...newRecords, ...history];
+    setHistory(nextHistory);
+
+    if (
+      isBitrixConfigured(bitrixConfig) &&
+      bitrixConfig.autoSyncWarehouse &&
+      bitrixConfig.listId
+    ) {
+      handleSyncBitrixWarehouse(nextEquip, nextHistory, true);
+    }
   };
 
   const handleTransferItem = (payload: TransferPayload) => {
@@ -391,20 +628,34 @@ export function App() {
       note: `Принято от ${payload.fromEmployeeName}${extraNote}`,
     };
 
-    setHistory((prev) => [issueRecord, returnRecord, ...prev]);
+    const nextHistory = [issueRecord, returnRecord, ...history];
+    setHistory(nextHistory);
+
+    if (
+      isBitrixConfigured(bitrixConfig) &&
+      bitrixConfig.autoSyncWarehouse &&
+      bitrixConfig.listId
+    ) {
+      handleSyncBitrixWarehouse(equipment, nextHistory, true);
+    }
   };
 
   const handleSaveEquipment = (
     itemData: Omit<Equipment, 'id'>,
     editId?: number
   ) => {
+    let nextEquip: Equipment[];
+    let nextHistory = history;
+
     if (editId) {
-      setEquipment((prev) =>
-        prev.map((e) => (e.id === editId ? { ...itemData, id: editId } : e))
+      nextEquip = equipment.map((e) =>
+        e.id === editId ? { ...itemData, id: editId } : e
       );
+      setEquipment(nextEquip);
     } else {
       const created: Equipment = { ...itemData, id: getNextEquipmentId() };
-      setEquipment((prev) => [created, ...prev]);
+      nextEquip = [created, ...equipment];
+      setEquipment(nextEquip);
       const record: HistoryRecord = {
         id: Date.now(),
         equipmentId: created.id,
@@ -416,7 +667,16 @@ export function App() {
         date: formatTimestamp(),
         note: 'Оприходование в базу данных',
       };
-      setHistory((prev) => [record, ...prev]);
+      nextHistory = [record, ...history];
+      setHistory(nextHistory);
+    }
+
+    if (
+      isBitrixConfigured(bitrixConfig) &&
+      bitrixConfig.autoSyncWarehouse &&
+      bitrixConfig.listId
+    ) {
+      handleSyncBitrixWarehouse(nextEquip, nextHistory, true);
     }
   };
 
@@ -557,6 +817,32 @@ export function App() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 md:pb-8">
+        {bitrixToast && (
+          <div
+            className={`mb-4 p-3.5 border rounded-2xl text-xs sm:text-sm font-medium flex items-center justify-between gap-2 shadow-xs ${
+              bitrixToast.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {bitrixToast.type === 'error' ? (
+                <CircleAlert className="w-4 h-4 text-red-600 shrink-0" />
+              ) : (
+                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+              )}
+              <span>{bitrixToast.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBitrixToast(null)}
+              className="text-xs font-semibold hover:underline cursor-pointer shrink-0"
+            >
+              Скрыть
+            </button>
+          </div>
+        )}
+
         {activeTab === 'main' && (
           <DashboardTiles
             issuedItems={issuedItems}
@@ -616,6 +902,10 @@ export function App() {
         {activeTab === 'employees' && (
           <EmployeesView
             employees={employees}
+            isBitrixConnected={isBitrixConfigured(bitrixConfig)}
+            isBitrixSyncing={isBitrixSyncing}
+            onSyncBitrixEmployees={handleSyncBitrixEmployees}
+            onOpenBitrixModal={() => setIsBitrixOpen(true)}
             onOpenAddEmployee={() => {
               setEditingEmployee(null);
               setIsAddEmployeeOpen(true);
@@ -644,6 +934,11 @@ export function App() {
             equipment={equipment}
             employees={employees}
             history={history}
+            bitrixConfig={bitrixConfig}
+            isBitrixSyncing={isBitrixSyncing}
+            onOpenBitrixModal={() => setIsBitrixOpen(true)}
+            onSyncBitrixEmployees={handleSyncBitrixEmployees}
+            onSyncBitrixWarehouse={() => handleSyncBitrixWarehouse()}
             onNavigateToTab={navigateToTab}
             onOpenImportModal={() => setIsImportOpen(true)}
             onOpenExportModal={(type) => {
@@ -728,6 +1023,25 @@ export function App() {
         isOpen={isExitConfirmOpen}
         onClose={() => setIsExitConfirmOpen(false)}
         onConfirmExit={handleConfirmExit}
+      />
+
+      <Bitrix24Modal
+        isOpen={isBitrixOpen}
+        onClose={() => setIsBitrixOpen(false)}
+        config={bitrixConfig}
+        onConfigChange={setBitrixConfig}
+        equipment={equipment}
+        employees={employees}
+        issuedItems={issuedItems}
+        onUpdateEmployees={setEmployees}
+        onUpdateEquipment={setEquipment}
+      />
+
+      <PostIssueModal
+        summary={postIssueSummary}
+        equipment={equipment}
+        issuedItems={issuedItems}
+        onClose={() => setPostIssueSummary(null)}
       />
 
       <ConfirmDialog
