@@ -34,184 +34,90 @@ export function Header({
     0
   );
 
+  const navItems: {
+    id: ActiveTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }[] = [
+    { id: 'main', label: 'Обзор', icon: ArrowRightLeft },
+    { id: 'equipment', label: 'Оборудование', icon: Package, count: equipment.length },
+    { id: 'employees', label: 'Сотрудники', icon: Users, count: employees.length },
+    { id: 'issued', label: 'На руках', icon: ListChecks, count: issuedItems.length },
+    { id: 'history', label: 'История', icon: History },
+    { id: 'settings', label: 'Настройки', icon: Settings },
+  ];
+
   return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-xl">
+      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
+        <div className="flex min-h-[68px] items-center justify-between gap-3 py-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             {activeTab !== 'main' && onGoBack && (
               <button
                 id="nav-tab-back"
                 type="button"
                 onClick={onGoBack}
-                className="md:hidden inline-flex items-center justify-center w-9 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl transition-colors cursor-pointer shrink-0"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 md:hidden"
                 title="Назад"
+                aria-label="Назад"
               >
-                <ArrowLeft className="w-4 h-4" />
+                <ArrowLeft className="h-4 w-4" />
               </button>
             )}
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-700 flex items-center justify-center text-white shadow-sm shrink-0">
-              <Boxes className="w-5 h-5 sm:w-6 sm:h-6" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white shadow-md shadow-blue-900/15">
+              <Boxes className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              <div className="flex items-baseline gap-2">
+                <span className="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Nou</span>
+                <span className="hidden text-xs font-medium text-slate-400 sm:inline">WORKSPACE</span>
+              </div>
+              <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">
                 Управление оборудованием
-              </h1>
+              </p>
             </div>
           </div>
 
-          <div className="md:hidden flex items-center gap-1.5 text-[11px] font-semibold shrink-0">
-            <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
-              {totalInStock} скл.
-            </span>
-            <span className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
-              {totalIssued} выд.
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Десктопная строка сводки */}
-      <div className="hidden sm:block bg-slate-50 border-t border-slate-200/80 px-4 sm:px-6 lg:px-8 py-2">
-        <div className="max-w-7xl mx-auto flex items-center justify-between flex-wrap gap-3 text-xs text-slate-600">
-          <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">Позиций в каталоге:</span>
-              <span className="font-semibold text-slate-900">
-                {equipment.length}
-              </span>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/80 px-2.5 py-1.5 text-right">
+              <p className="text-[9px] font-semibold uppercase tracking-wide text-emerald-700/70">На складе</p>
+              <p className="text-xs font-bold tabular-nums text-emerald-800 sm:text-sm">{totalInStock} <span className="font-medium">шт.</span></p>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">На складе (единиц):</span>
-              <span className="font-semibold text-emerald-700">
-                {totalInStock} шт.
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">На руках у сотрудников:</span>
-              <span className="font-semibold text-amber-700">
-                {totalIssued} шт.
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">Сотрудников:</span>
-              <span className="font-semibold text-slate-900">
-                {employees.length} чел.
-              </span>
+            <div className="rounded-xl border border-amber-100 bg-amber-50/80 px-2.5 py-1.5 text-right">
+              <p className="text-[9px] font-semibold uppercase tracking-wide text-amber-700/70">Выдано</p>
+              <p className="text-xs font-bold tabular-nums text-amber-800 sm:text-sm">{totalIssued} <span className="font-medium">шт.</span></p>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Десктопная навигация по вкладкам */}
-      <div className="hidden md:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <nav className="flex items-center space-x-3 border-b border-transparent overflow-x-auto py-1">
-          {activeTab !== 'main' && onGoBack && (
-            <button
-              id="nav-tab-back-desktop"
-              type="button"
-              onClick={onGoBack}
-              className="inline-flex items-center gap-1 py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0"
-              title="Перейти на предыдущий экран"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-600" />
-              <span>Назад</span>
-            </button>
-          )}
-
-          <button
-            id="nav-tab-main"
-            type="button"
-            translate="no"
-            onClick={() => setActiveTab('main')}
-            className={`flex items-center gap-2 py-2.5 px-3 border-b-2 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer notranslate ${
-              activeTab === 'main'
-                ? 'border-blue-700 text-blue-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <ArrowRightLeft className="w-4 h-4" />
-            Приём и выдача
-          </button>
-
-          <button
-            id="nav-tab-equipment"
-            type="button"
-            onClick={() => setActiveTab('equipment')}
-            className={`flex items-center gap-2 py-2.5 px-3 border-b-2 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              activeTab === 'equipment'
-                ? 'border-blue-700 text-blue-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            Оборудование
-            <span className="ml-1 px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded text-[11px]">
-              {equipment.length}
-            </span>
-          </button>
-
-          <button
-            id="nav-tab-employees"
-            type="button"
-            onClick={() => setActiveTab('employees')}
-            className={`flex items-center gap-2 py-2.5 px-3 border-b-2 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              activeTab === 'employees'
-                ? 'border-blue-700 text-blue-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            Сотрудники
-            <span className="ml-1 px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded text-[11px]">
-              {employees.length}
-            </span>
-          </button>
-
-          <button
-            id="nav-tab-issued"
-            type="button"
-            onClick={() => setActiveTab('issued')}
-            className={`flex items-center gap-2 py-2.5 px-3 border-b-2 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              activeTab === 'issued'
-                ? 'border-blue-700 text-blue-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <ListChecks className="w-4 h-4" />
-            На руках
-            <span className="ml-1 px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded text-[11px]">
-              {issuedItems.length}
-            </span>
-          </button>
-
-          <button
-            id="nav-tab-history"
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`flex items-center gap-2 py-2.5 px-3 border-b-2 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              activeTab === 'history'
-                ? 'border-blue-700 text-blue-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            История
-          </button>
-
-          <button
-            id="nav-tab-settings"
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className={`flex items-center gap-2 py-2.5 px-3 border-b-2 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              activeTab === 'settings'
-                ? 'border-blue-700 text-blue-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <Settings className="w-4 h-4" />
-            Настройки
-          </button>
+        <nav className="hidden items-center gap-1 overflow-x-auto pb-2.5 md:flex" aria-label="Основная навигация">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                id={`nav-tab-${item.id}`}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-900/15'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+                {typeof item.count === 'number' && (
+                  <span className={`rounded-md px-1.5 py-0.5 text-[10px] tabular-nums ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}>{item.count}</span>
+                )}
+              </button>
+            );
+          })}
         </nav>
       </div>
     </header>
