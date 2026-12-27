@@ -1,22 +1,16 @@
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Archive,
   Building2,
   Check,
+  ChevronRight,
   CircleAlert,
-  CloudUpload,
-  Download,
-  FileSpreadsheet,
   HardDriveDownload,
   HardDriveUpload,
   History,
-  Loader2,
   LogOut,
   RefreshCw,
   Trash2,
-  Upload,
-  Users,
 } from 'lucide-react';
 import {
   ActiveTab,
@@ -24,25 +18,19 @@ import {
   BitrixConfig,
   Employee,
   Equipment,
-  ExportType,
   HistoryRecord,
 } from '../types';
 import { shareBackup } from '../utils/backup';
 import { isBitrixConfigured } from '../utils/bitrix24';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 interface SettingsViewProps {
   equipment: Equipment[];
   employees: Employee[];
   history: HistoryRecord[];
   bitrixConfig: BitrixConfig;
-  isBitrixSyncing?: boolean;
   onOpenBitrixModal: () => void;
-  onSyncBitrixEmployees: () => Promise<void>;
-  onSyncBitrixWarehouse: () => Promise<void>;
   onNavigateToTab: (tab: ActiveTab) => void;
-  onOpenImportModal: () => void;
-  onOpenExportModal: (type: ExportType) => void;
-  onOpenArchiveModal: () => void;
   onDeleteAllEquipment: () => void;
   onRestoreBackup: (data: BackupData) => void;
   onResetToDefaults: () => void;
@@ -54,14 +42,8 @@ export function SettingsView({
   employees,
   history,
   bitrixConfig,
-  isBitrixSyncing = false,
   onOpenBitrixModal,
-  onSyncBitrixEmployees,
-  onSyncBitrixWarehouse,
   onNavigateToTab,
-  onOpenImportModal,
-  onOpenExportModal,
-  onOpenArchiveModal,
   onDeleteAllEquipment,
   onRestoreBackup,
   onResetToDefaults,
@@ -130,10 +112,10 @@ export function SettingsView({
   const bitrixReady = isBitrixConfigured(bitrixConfig);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-2xl mx-auto space-y-4 sm:space-y-5">
       {notice && (
         <div
-          className={`p-4 border rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm ${
+          className={`p-3.5 border rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-xs ${
             notice.type === 'error'
               ? 'bg-red-50 border-red-200 text-red-700'
               : 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -156,40 +138,40 @@ export function SettingsView({
         className="hidden"
       />
 
-      {/* Блок Битрикс24 */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Интеграция с Битрикс24 */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900">
                 Битрикс24 Профессионал
               </h2>
-              <div className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                 {bitrixReady ? (
                   <>
                     <span className="font-semibold text-emerald-700">
                       Подключено
                     </span>
                     {bitrixConfig.portalDomain ? (
-                      <>
-                        <span aria-hidden="true"> · </span>
-                        <span>{bitrixConfig.portalDomain}</span>
-                      </>
+                      <span> · {bitrixConfig.portalDomain}</span>
                     ) : null}
                     {bitrixConfig.listName ? (
-                      <>
-                        <span aria-hidden="true"> · </span>
-                        <span>Список: {bitrixConfig.listName}</span>
-                      </>
+                      <span> · Список: {bitrixConfig.listName}</span>
                     ) : null}
                   </>
                 ) : (
-                  'Сотрудники из Битрикс24, общий список склада и уведомления при выдаче'
+                  'Подключите портал для синхронизации сотрудников, склада и уведомлений'
                 )}
-              </div>
+              </p>
+              {bitrixReady && bitrixConfig.lastSyncAt && (
+                <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                  {bitrixConfig.lastSyncSummary || 'Синхронизация'} ·{' '}
+                  {bitrixConfig.lastSyncAt}
+                </p>
+              )}
             </div>
           </div>
 
@@ -202,264 +184,131 @@ export function SettingsView({
             {bitrixReady ? 'Настройки Битрикс24' : 'Подключить Битрикс24'}
           </button>
         </div>
+      </section>
 
-        {bitrixReady && (
-          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-slate-500 tabular-nums">
-              {bitrixConfig.lastSyncAt
-                ? `${bitrixConfig.lastSyncSummary || 'Синхронизация'} · ${bitrixConfig.lastSyncAt}`
-                : 'Готово к синхронизации с порталом'}
+      {/* Ссылка на историю только для мобильных (на десктопе есть отдельная вкладка) */}
+      <button
+        id="btn-settings-history"
+        type="button"
+        onClick={() => onNavigateToTab('history')}
+        className="md:hidden w-full bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-slate-100 text-blue-700 flex items-center justify-center shrink-0">
+            <History className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-slate-900">
+              История операций
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={onSyncBitrixEmployees}
-                disabled={isBitrixSyncing}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {isBitrixSyncing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Users className="w-3.5 h-3.5 text-blue-700" />
-                )}
-                Обновить сотрудников
-              </button>
-              <button
-                type="button"
-                onClick={onSyncBitrixWarehouse}
-                disabled={isBitrixSyncing}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {isBitrixSyncing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CloudUpload className="w-3.5 h-3.5" />
-                )}
-                Выгрузить склад
-              </button>
+            <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              {history.length} записей · экспорт и архив внутри
             </div>
           </div>
-        )}
-      </div>
+        </div>
+        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+      </button>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs">
-        <div className="text-center max-w-lg mx-auto mb-6">
-          <h2 className="text-xl font-bold text-slate-900">
-            Настройки системы
+      {/* Резервная копия базы */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            Резервная копия данных
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Управление данными, архивацией, импортом и экспортом оборудования
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+            Локальная база: {equipment.length} поз. · {employees.length} сотр. ·{' '}
+            {history.length} записей
           </p>
         </div>
 
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              id="btn-settings-history"
-              type="button"
-              onClick={() => onNavigateToTab('history')}
-              className="flex items-center justify-center gap-2.5 p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-slate-900 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
-            >
-              <History className="w-4 h-4 text-blue-700" />
-              История
-            </button>
-            <button
-              id="btn-settings-archive-period"
-              type="button"
-              onClick={() => onOpenExportModal('history_period')}
-              className="flex items-center justify-center gap-2.5 p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-slate-900 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-blue-700" />
-              Экспорт истории за период
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              id="btn-settings-export"
-              type="button"
-              onClick={() => onOpenExportModal('equipment')}
-              className="flex items-center justify-center gap-2.5 p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-slate-900 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
-            >
-              <Download className="w-4 h-4 text-blue-700" />
-              Экспорт
-            </button>
-            <button
-              id="btn-settings-import"
-              type="button"
-              onClick={onOpenImportModal}
-              className="flex items-center justify-center gap-2.5 p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-slate-900 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
-            >
-              <Upload className="w-4 h-4 text-blue-700" />
-              Импорт
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              id="btn-settings-backup"
-              type="button"
-              onClick={handleBackup}
-              disabled={isBackingUp}
-              className="flex items-center justify-center gap-2.5 p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
-            >
-              <HardDriveDownload className="w-4 h-4 text-slate-600" />
-              {isBackingUp ? 'Подготовка...' : 'Резервная копия'}
-            </button>
-            <button
-              id="btn-settings-restore"
-              type="button"
-              onClick={() => restoreInputRef.current?.click()}
-              className="flex items-center justify-center gap-2.5 p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
-            >
-              <HardDriveUpload className="w-4 h-4 text-slate-600" />
-              Восстановить БД
-            </button>
-          </div>
-
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
-            id="btn-settings-cleanup-history"
+            id="btn-settings-backup"
             type="button"
-            onClick={onOpenArchiveModal}
-            className="w-full flex items-center justify-center gap-2.5 p-4 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
+            onClick={handleBackup}
+            disabled={isBackingUp}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 disabled:opacity-50 disabled:cursor-not-allowed text-slate-900 font-semibold text-sm transition-colors cursor-pointer"
           >
-            <Archive className="w-4 h-4 text-amber-700" />
-            Архивировать и очистить историю
+            <HardDriveDownload className="w-4 h-4 text-blue-700" />
+            {isBackingUp ? 'Подготовка...' : 'Сохранить копию'}
           </button>
+          <button
+            id="btn-settings-restore"
+            type="button"
+            onClick={() => restoreInputRef.current?.click()}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800 font-semibold text-sm transition-colors cursor-pointer"
+          >
+            <HardDriveUpload className="w-4 h-4 text-slate-600" />
+            Восстановить из файла
+          </button>
+        </div>
+      </section>
 
-          <div className="pt-2">
-            <button
-              id="btn-settings-delete-all-equipment"
-              type="button"
-              onClick={() => setShowClearConfirm(true)}
-              className="w-full flex items-center justify-center gap-2 p-3 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-              Очистить оборудование (удалить всё из каталога)
-            </button>
-          </div>
+      {/* Обслуживание и выход */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            id="btn-settings-delete-all-equipment"
+            type="button"
+            onClick={() => setShowClearConfirm(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Очистить каталог
+          </button>
+          <button
+            id="btn-settings-reset-defaults"
+            type="button"
+            onClick={() => setShowResetConfirm(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Сбросить к демо-данным
+          </button>
         </div>
 
         {onOpenExitModal && (
-          <div className="mt-6 pt-6 border-t border-slate-200">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 bg-red-50/60 border border-red-200/80 rounded-xl">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                  <LogOut className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900">
-                    Выход из приложения
-                  </div>
-                  <div className="text-xs text-slate-600 mt-0.5">
-                    Отдельная кнопка закрытия программы.
-                  </div>
-                </div>
-              </div>
-              <button
-                id="btn-settings-exit-app"
-                type="button"
-                onClick={onOpenExitModal}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer shrink-0"
-              >
-                <LogOut className="w-4 h-4" />
-                Закрыть приложение
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="mt-8 pt-6 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <div>
-            База данных: <strong>Локальная</strong>
-            <div className="text-[11px] text-slate-400">
-              {equipment.length} поз. • {employees.length} сотр. •{' '}
-              {history.length} записей
-            </div>
-          </div>
           <button
+            id="btn-settings-exit-app"
             type="button"
-            onClick={() => setShowResetConfirm(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+            onClick={onOpenExitModal}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-slate-700 hover:text-red-700 hover:bg-red-50 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Сброс к исходным демо-данным
+            <LogOut className="w-3.5 h-3.5" />
+            Закрыть приложение
           </button>
-        </div>
-      </div>
+        )}
+      </section>
 
-      {showClearConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl border border-red-200">
-            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <div className="text-center">
-              <h3 className="text-base font-bold text-slate-900">
-                Очистить всё оборудование?
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Все позиции будут удалены из базы.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowClearConfirm(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteAllEquipment();
-                  setShowClearConfirm(false);
-                  showNotice('Все позиции оборудования успешно удалены');
-                }}
-                className="px-4 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg cursor-pointer"
-              >
-                Удалить
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={showClearConfirm}
+        onClose={() => setShowClearConfirm(false)}
+        onConfirm={() => {
+          onDeleteAllEquipment();
+          setShowClearConfirm(false);
+          showNotice('Все позиции оборудования успешно удалены');
+        }}
+        title="Очистить каталог оборудования?"
+        description="Все позиции будут удалены из локальной базы данных."
+        icon={<AlertTriangle className="w-6 h-6" />}
+        confirmText="Удалить всё"
+        variant="danger"
+      />
 
-      {showResetConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl border border-slate-200">
-            <div className="text-center">
-              <h3 className="text-base font-bold text-slate-900">
-                Сбросить базу?
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Будут восстановлены демонстрационные записи.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onResetToDefaults();
-                  setShowResetConfirm(false);
-                  showNotice('Данные сброшены к демонстрационным');
-                }}
-                className="px-4 py-2 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg cursor-pointer"
-              >
-                Сбросить
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={showResetConfirm}
+        onClose={() => setShowResetConfirm(false)}
+        onConfirm={() => {
+          onResetToDefaults();
+          setShowResetConfirm(false);
+          showNotice('Данные сброшены к демонстрационным');
+        }}
+        title="Сбросить к демо-данным?"
+        description="Текущие записи будут заменены демонстрационными примерами."
+        icon={<RefreshCw className="w-6 h-6" />}
+        confirmText="Сбросить"
+        variant="primary"
+      />
     </div>
   );
 }

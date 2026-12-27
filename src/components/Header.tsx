@@ -106,19 +106,6 @@ export function Header({
       {/* Десктопная навигация по вкладкам */}
       <div className="hidden md:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <nav className="flex items-center space-x-3 border-b border-transparent overflow-x-auto py-1">
-          {activeTab !== 'main' && onGoBack && (
-            <button
-              id="nav-tab-back-desktop"
-              type="button"
-              onClick={onGoBack}
-              className="inline-flex items-center gap-1 py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0"
-              title="Перейти на предыдущий экран"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-600" />
-              <span>Назад</span>
-            </button>
-          )}
-
           <button
             id="nav-tab-main"
             type="button"

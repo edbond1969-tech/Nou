@@ -30,8 +30,9 @@ interface IssuedEquipmentViewProps {
   issuedItems: IssuedItemTracking[];
   onBatchReturn: (items: BatchReturnPayloadItem[]) => void;
   onTransferItem: (payload: TransferPayload) => void;
-  initialTransferItem?: IssuedItemTracking | null;
-  onClearInitialTransferItem?: () => void;
+  onOpenReturnModal?: (item: IssuedItemTracking, initialQty?: number) => void;
+  initialEmployeeFilter?: string | null;
+  onClearInitialEmployeeFilter?: () => void;
 }
 
 interface SelectionState {
@@ -61,8 +62,9 @@ export function IssuedEquipmentView({
   issuedItems,
   onBatchReturn,
   onTransferItem,
-  initialTransferItem,
-  onClearInitialTransferItem,
+  onOpenReturnModal,
+  initialEmployeeFilter,
+  onClearInitialEmployeeFilter,
 }: IssuedEquipmentViewProps) {
   const [selectedEmployee, setSelectedEmployee] = useState('');
   const [search, setSearch] = useState('');
@@ -124,18 +126,11 @@ export function IssuedEquipmentView({
   }, [issuedItems]);
 
   useEffect(() => {
-    if (!initialTransferItem) return;
-    const key = getItemKey(initialTransferItem);
-    setSelectedEmployee(initialTransferItem.employeeName);
+    if (!initialEmployeeFilter) return;
+    setSelectedEmployee(initialEmployeeFilter);
     setSearch('');
-    setTransferTargetKey(key);
-    const other = employees.find(
-      (e) => e.name !== initialTransferItem.employeeName
-    );
-    setTransferToEmployee(other?.name || '');
-    setTransferQty(initialTransferItem.issuedQuantity);
-    onClearInitialTransferItem?.();
-  }, [initialTransferItem, employees, onClearInitialTransferItem]);
+    onClearInitialEmployeeFilter?.();
+  }, [initialEmployeeFilter, onClearInitialEmployeeFilter]);
 
   const q = normalize(search);
 
@@ -243,6 +238,11 @@ export function IssuedEquipmentView({
   };
 
   const handleQuickReturnSingle = (item: IssuedItemTracking) => {
+    if (item.issuedQuantity > 1 && onOpenReturnModal) {
+      const sel = selection[getItemKey(item)];
+      onOpenReturnModal(item, sel?.selected ? sel.quantity : undefined);
+      return;
+    }
     onBatchReturn([
       {
         equipmentId: item.equipmentId,
@@ -423,7 +423,7 @@ export function IssuedEquipmentView({
           <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-900 font-semibold">
             {totalUnits} шт. на руках
           </span>
-          {issuedItems.length > 0 && (
+          {issuedItems.length > 0 && selectedEmployee && (
             <button
               type="button"
               onClick={handleDownloadPdf}
@@ -642,28 +642,35 @@ export function IssuedEquipmentView({
 
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       {isSelected && item.issuedQuantity > 1 ? (
-                        <div className="flex items-center bg-white border border-emerald-300 rounded-lg overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateItemQty(item, sel.quantity - 1)
-                            }
-                            className="px-2 py-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="px-2 text-xs font-bold text-slate-900">
-                            {sel.quantity}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-medium text-emerald-800">
+                            Сдают:
                           </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateItemQty(item, sel.quantity + 1)
-                            }
-                            className="px-2 py-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
+                          <div className="flex items-center bg-white border border-emerald-300 rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              disabled={sel.quantity <= 1}
+                              onClick={() =>
+                                updateItemQty(item, sel.quantity - 1)
+                              }
+                              className="px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="px-2 text-xs font-bold text-slate-900 tabular-nums">
+                              {sel.quantity} / {item.issuedQuantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={sel.quantity >= item.issuedQuantity}
+                              onClick={() =>
+                                updateItemQty(item, sel.quantity + 1)
+                              }
+                              className="px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <span />
@@ -780,22 +787,24 @@ export function IssuedEquipmentView({
                                 <div className="flex items-center bg-white border border-emerald-300 rounded-lg overflow-hidden">
                                   <button
                                     type="button"
+                                    disabled={sel.quantity <= 1}
                                     onClick={() =>
                                       updateItemQty(item, sel.quantity - 1)
                                     }
-                                    className="px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                    className="px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                                   >
                                     <Minus className="w-3 h-3" />
                                   </button>
-                                  <span className="px-1.5 text-xs font-bold text-slate-900">
-                                    {sel.quantity}
+                                  <span className="px-1.5 text-xs font-bold text-slate-900 tabular-nums">
+                                    {sel.quantity} / {item.issuedQuantity}
                                   </span>
                                   <button
                                     type="button"
+                                    disabled={sel.quantity >= item.issuedQuantity}
                                     onClick={() =>
                                       updateItemQty(item, sel.quantity + 1)
                                     }
-                                    className="px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                    className="px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>

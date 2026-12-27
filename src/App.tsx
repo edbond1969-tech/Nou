@@ -52,6 +52,7 @@ import { ArchiveHistoryModal } from './components/ArchiveHistoryModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
 import { Bitrix24Modal } from './components/Bitrix24Modal';
 import { PostIssueModal, PostIssueSummary } from './components/PostIssueModal';
+import { ReturnItemModal } from './components/ReturnItemModal';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 
 export function App() {
@@ -105,8 +106,13 @@ export function App() {
   const [isIssueOpen, setIsIssueOpen] = useState(false);
   const [issueEmployeeId, setIssueEmployeeId] = useState<number | null>(null);
 
-  const [initialTransferItem, setInitialTransferItem] =
-    useState<IssuedItemTracking | null>(null);
+  const [initialEmployeeFilter, setInitialEmployeeFilter] = useState<
+    string | null
+  >(null);
+  const [returnModalState, setReturnModalState] = useState<{
+    item: IssuedItemTracking;
+    initialQuantity?: number;
+  } | null>(null);
 
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
   const [editingEquipment, setEditingEquipment] = useState<Equipment | null>(
@@ -138,6 +144,10 @@ export function App() {
   };
 
   const handleGoBack = () => {
+    if (returnModalState) {
+      setReturnModalState(null);
+      return;
+    }
     if (postIssueSummary) {
       setPostIssueSummary(null);
       return;
@@ -243,6 +253,7 @@ export function App() {
     const hasModal =
       isIssueOpen ||
       isBitrixOpen ||
+      !!returnModalState ||
       !!postIssueSummary ||
       isAddEditOpen ||
       isAddEmployeeOpen ||
@@ -259,6 +270,7 @@ export function App() {
     activeTab,
     isIssueOpen,
     isBitrixOpen,
+    returnModalState,
     postIssueSummary,
     isAddEditOpen,
     isAddEmployeeOpen,
@@ -592,6 +604,25 @@ export function App() {
     }
   };
 
+  const handleRequestReturnItem = (
+    item: IssuedItemTracking,
+    initialQuantity?: number
+  ) => {
+    if (item.issuedQuantity > 1) {
+      setReturnModalState({ item, initialQuantity });
+      return;
+    }
+    handleBatchReturn([
+      {
+        equipmentId: item.equipmentId,
+        employeeName: item.employeeName,
+        quantity: item.issuedQuantity,
+        note: 'Приёмка на склад',
+        condition: 'ok',
+      },
+    ]);
+  };
+
   const handleTransferItem = (payload: TransferPayload) => {
     const eq = equipment.find((e) => e.id === payload.equipmentId);
     const tracked = issuedItems.find(
@@ -847,21 +878,10 @@ export function App() {
           <DashboardTiles
             issuedItems={issuedItems}
             onOpenIssueModal={() => setIsIssueOpen(true)}
-            onOpenTransferInIssued={(item) => {
-              setInitialTransferItem(item);
+            onOpenEmployeeInIssued={(employeeName) => {
+              setInitialEmployeeFilter(employeeName);
               navigateToTab('issued');
             }}
-            onQuickReturnItem={(item) =>
-              handleBatchReturn([
-                {
-                  equipmentId: item.equipmentId,
-                  employeeName: item.employeeName,
-                  quantity: item.issuedQuantity,
-                  note: 'Быстрый возврат с главной',
-                  condition: 'ok',
-                },
-              ])
-            }
             onNavigateToTab={navigateToTab}
           />
         )}
@@ -873,8 +893,9 @@ export function App() {
             issuedItems={issuedItems}
             onBatchReturn={handleBatchReturn}
             onTransferItem={handleTransferItem}
-            initialTransferItem={initialTransferItem}
-            onClearInitialTransferItem={() => setInitialTransferItem(null)}
+            onOpenReturnModal={handleRequestReturnItem}
+            initialEmployeeFilter={initialEmployeeFilter}
+            onClearInitialEmployeeFilter={() => setInitialEmployeeFilter(null)}
           />
         )}
 
@@ -935,17 +956,8 @@ export function App() {
             employees={employees}
             history={history}
             bitrixConfig={bitrixConfig}
-            isBitrixSyncing={isBitrixSyncing}
             onOpenBitrixModal={() => setIsBitrixOpen(true)}
-            onSyncBitrixEmployees={handleSyncBitrixEmployees}
-            onSyncBitrixWarehouse={() => handleSyncBitrixWarehouse()}
             onNavigateToTab={navigateToTab}
-            onOpenImportModal={() => setIsImportOpen(true)}
-            onOpenExportModal={(type) => {
-              setExportType(type);
-              setIsExportOpen(true);
-            }}
-            onOpenArchiveModal={() => setIsArchiveOpen(true)}
             onDeleteAllEquipment={handleDeleteAllEquipment}
             onRestoreBackup={handleRestoreBackup}
             onResetToDefaults={handleResetToDefaults}
@@ -1035,6 +1047,28 @@ export function App() {
         issuedItems={issuedItems}
         onUpdateEmployees={setEmployees}
         onUpdateEquipment={setEquipment}
+      />
+
+      <ReturnItemModal
+        item={returnModalState?.item || null}
+        unit={
+          returnModalState
+            ? equipment.find((e) => e.id === returnModalState.item.equipmentId)
+                ?.unit || 'шт'
+            : 'шт'
+        }
+        initialQuantity={returnModalState?.initialQuantity}
+        onClose={() => setReturnModalState(null)}
+        onConfirm={(payload) => {
+          handleBatchReturn([payload]);
+          const maxQty = returnModalState?.item.issuedQuantity || payload.quantity;
+          const remaining = Math.max(0, maxQty - payload.quantity);
+          if (remaining > 0) {
+            showToast(
+              `Принято ${payload.quantity} шт. · На руках осталось ${remaining} шт.`
+            );
+          }
+        }}
       />
 
       <PostIssueModal

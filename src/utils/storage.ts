@@ -88,7 +88,10 @@ export function getCurrentlyIssuedItems(
     }
   >();
 
-  const sorted = [...history].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...history].sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    return dateCmp !== 0 ? dateCmp : a.id - b.id;
+  });
 
   for (const h of sorted) {
     const matchedEquip =

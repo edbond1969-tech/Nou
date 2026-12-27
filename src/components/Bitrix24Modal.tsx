@@ -26,6 +26,7 @@ import {
 import {
   clearBitrixConfig,
   ensureBitrixWarehouseList,
+  extractDomainFromWebhook,
   fetchBitrixEmployees,
   fetchBitrixLists,
   getServerBitrixStatus,
@@ -122,15 +123,26 @@ export function Bitrix24Modal({
     setFeedback(null);
     try {
       const res = await testBitrixConnection(draft);
-      let loadedLists: BitrixListSummary[] = lists;
+      const nextDomain = res.portalDomain || serverStatus.serverDomain;
+      const portalChanged =
+        Boolean(config.portalDomain && nextDomain && config.portalDomain !== nextDomain) ||
+        Boolean(
+          !draft.useServerEnv &&
+            config.webhookUrl &&
+            draft.webhookUrl.trim() !== config.webhookUrl.trim()
+        );
+
+      let loadedLists: BitrixListSummary[] = portalChanged ? [] : lists;
       try {
         loadedLists = await fetchBitrixLists(draft);
         setLists(loadedLists);
       } catch {
-        // lists scope might not be granted yet
+        if (portalChanged) setLists([]);
       }
 
-      let matchedList = loadedLists.find((l) => l.id === draft.listId);
+      let matchedList = portalChanged
+        ? undefined
+        : loadedLists.find((l) => l.id === draft.listId);
       if (!matchedList) {
         matchedList = loadedLists.find(
           (l) =>
@@ -142,10 +154,12 @@ export function Bitrix24Modal({
       const next: BitrixConfig = {
         ...draft,
         portalUser: res.portalUser,
-        portalDomain: res.portalDomain || serverStatus.serverDomain,
+        portalDomain: nextDomain,
         grantedScopes: res.grantedScopes,
-        listId: matchedList?.id || draft.listId,
-        listName: matchedList?.name || draft.listName,
+        listId: matchedList?.id || (portalChanged ? '' : draft.listId),
+        listName: matchedList?.name || (portalChanged ? '' : draft.listName),
+        lastSyncAt: portalChanged ? '' : draft.lastSyncAt,
+        lastSyncSummary: portalChanged ? '' : draft.lastSyncSummary,
       };
       persist(next);
       setFeedback({
@@ -183,12 +197,19 @@ export function Bitrix24Modal({
         text: `Список «${created.listName}» (ID ${created.listId}) готов к работе в Битрикс24`,
       });
     } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Не удалось создать список в Битрикс24 (проверьте право lists)';
+      const isPerm =
+        msg.toLowerCase().includes('нет прав') ||
+        msg.toLowerCase().includes('access') ||
+        msg.toLowerCase().includes('denied');
       setFeedback({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Не удалось создать список в Битрикс24 (проверьте право lists)',
+        text: isPerm
+          ? `${msg}. Проверьте на корпоративном Битрикс24: 1) вебхук должен быть создан администратором (или пользователем с правом на «Списки»); 2) в настройках вебхука отмечено право «Списки (lists)».`
+          : msg,
       });
     } finally {
       setBusyAction(null);
@@ -256,12 +277,19 @@ export function Bitrix24Modal({
         text: `Остатки и держатели выгружены в Битрикс24: ${res.total} поз. (обновл. ${res.updated}, новых ${res.created})`,
       });
     } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Ошибка выгрузки склада в Битрикс24';
+      const isPerm =
+        msg.toLowerCase().includes('нет прав') ||
+        msg.toLowerCase().includes('access') ||
+        msg.toLowerCase().includes('denied');
       setFeedback({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Ошибка выгрузки склада в Битрикс24',
+        text: isPerm
+          ? `${msg}. Если вы меняли портал — сначала нажмите «Отключить» внизу и подключитесь заново. На корпоративном Битрикс24 вебхук должен создать администратор (с правом «lists» и доступом к Универсальным спискам).`
+          : msg,
       });
     } finally {
       setBusyAction(null);
@@ -442,9 +470,25 @@ export function Bitrix24Modal({
                 id="bitrix-webhook-input"
                 type="url"
                 value={draft.webhookUrl}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, webhookUrl: e.target.value }))
-                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const newDomain = extractDomainFromWebhook(val);
+                  const oldDomain =
+                    draft.portalDomain || extractDomainFromWebhook(draft.webhookUrl);
+                  const domainSwitched = Boolean(
+                    oldDomain && newDomain && oldDomain !== newDomain
+                  );
+                  if (domainSwitched) {
+                    setLists([]);
+                  }
+                  setDraft((prev) => ({
+                    ...prev,
+                    webhookUrl: val,
+                    ...(domainSwitched
+                      ? { listId: '', listName: '', portalUser: '', grantedScopes: [] }
+                      : {}),
+                  }));
+                }}
                 placeholder="https://company.bitrix24.ru/rest/1/xxxxxxxxxxxxxxxx/"
                 className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-hidden font-mono"
               />
@@ -658,23 +702,6 @@ export function Bitrix24Modal({
             </span>
           </label>
         </div>
-
-        {feedback && (
-          <div
-            className={`p-3 border rounded-xl text-xs font-medium flex items-start gap-2 ${
-              feedback.type === 'error'
-                ? 'bg-red-50 border-red-200 text-red-700'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            }`}
-          >
-            {feedback.type === 'error' ? (
-              <CircleAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            ) : (
-              <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
 
         {draft.lastSyncAt && (
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">

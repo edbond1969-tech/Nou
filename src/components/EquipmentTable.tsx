@@ -400,23 +400,24 @@ export function EquipmentTable({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => onEditEquipment(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                          className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
                           title="Редактировать"
+                          aria-label="Редактировать"
                         >
-                          <Pen className="w-3.5 h-3.5" />
-                          Карточка
+                          <Pen className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onDeleteEquipment(item.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                          className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                           title="Удалить"
+                          aria-label="Удалить"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
