@@ -30,14 +30,114 @@ async function loadFont(): Promise<string> {
   return cachedFontBase64;
 }
 
+const normalizeText = (val?: string): string =>
+  typeof val !== 'string'
+    ? ''
+    : val
+        .normalize('NFC')
+        .replace(
+          /[\u00A0\u1680\u2000-\u200A\u200B\u202F\u205F\u3000\uFEFF\u200E\u200F]/g,
+          ' '
+        )
+        .replace(/\s+/g, ' ')
+        .toLowerCase()
+        .trim();
+
+const isRealInventoryNumber = (inv?: string): boolean => {
+  const n = normalizeText(inv);
+  return Boolean(
+    n &&
+      n !== 'б/н' &&
+      n !== 'бн' &&
+      n !== 'нет' &&
+      n !== 'н/д' &&
+      n !== '-' &&
+      n !== '—'
+  );
+};
+
+function findMatchingEquipment(
+  equipmentId: number,
+  inventoryNumber: string | undefined,
+  equipment: Equipment[]
+): Equipment | undefined {
+  if (equipmentId > 0) {
+    const byId = equipment.find((e) => e.id === equipmentId);
+    if (byId) return byId;
+  }
+  // Никогда не сопоставляем по фиктивному номеру ("Б/Н", "нет", "-", пусто)
+  if (isRealInventoryNumber(inventoryNumber)) {
+    const targetInv = normalizeText(inventoryNumber);
+    return equipment.find((e) => normalizeText(e.inventoryNumber) === targetInv);
+  }
+  return undefined;
+}
+
+interface ResolvedPdfRow {
+  inventoryNumber: string;
+  name: string;
+  model: string;
+  serialNumber: string;
+  quantity: number;
+  unit: string;
+}
+
+function makeRowDedupKey(row: ResolvedPdfRow): string {
+  const inv = normalizeText(row.inventoryNumber);
+  const name = normalizeText(row.name);
+  const model = normalizeText(row.model);
+  const serial = normalizeText(row.serialNumber);
+
+  if (isRealInventoryNumber(row.inventoryNumber)) {
+    return `inv::${inv}::${name}::${model}::${serial}`;
+  }
+  return `name::${name}::${model}::${serial}`;
+}
+
+function mergeResolvedRows(rows: ResolvedPdfRow[]): ResolvedPdfRow[] {
+  const map = new Map<string, ResolvedPdfRow>();
+  for (const row of rows) {
+    if (row.quantity <= 0) continue;
+    const key = makeRowDedupKey(row);
+    const existing = map.get(key);
+    if (existing) {
+      existing.quantity += row.quantity;
+    } else {
+      map.set(key, { ...row });
+    }
+  }
+  return Array.from(map.values());
+}
+
 export async function exportEmployeeEquipmentPdf(
   employee: Employee,
   issuedItems: IssuedItemTracking[],
   equipment: Equipment[]
 ): Promise<void> {
-  const myItems = issuedItems.filter(
-    (it) => it.employeeName === employee.name && it.issuedQuantity > 0
-  );
+  const targetEmployee = normalizeText(employee.name);
+  const resolvedRows: ResolvedPdfRow[] = issuedItems
+    .filter(
+      (it) =>
+        normalizeText(it.employeeName) === targetEmployee &&
+        it.issuedQuantity > 0
+    )
+    .map((item) => {
+      const eq = findMatchingEquipment(
+        item.equipmentId,
+        item.inventoryNumber,
+        equipment
+      );
+      return {
+        inventoryNumber: (eq?.inventoryNumber || item.inventoryNumber || 'Б/Н').trim(),
+        name: (eq?.name || item.equipmentName || 'Оборудование').trim(),
+        model: (eq?.model || item.model || '').trim(),
+        serialNumber: (eq?.serialNumber || item.serialNumber || '').trim(),
+        quantity: item.issuedQuantity,
+        unit: eq?.unit || 'шт',
+      };
+    });
+
+  const myItems = mergeResolvedRows(resolvedRows);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -83,26 +183,19 @@ export async function exportEmployeeEquipmentPdf(
   ].join('');
   doc.text(details, 18, 45);
 
-  const totalUnits = myItems.reduce((s, it) => s + it.issuedQuantity, 0);
+  const totalUnits = myItems.reduce((s, it) => s + it.quantity, 0);
 
   autoTable(doc, {
     startY: 55,
     head: [['№', 'Инв. №', 'Наименование', 'Модель', 'S/N', 'Кол-во']],
-    body: myItems.map((item, idx) => {
-      const eq = equipment.find(
-        (e) =>
-          e.id === item.equipmentId ||
-          e.inventoryNumber === item.inventoryNumber
-      );
-      return [
-        String(idx + 1),
-        item.inventoryNumber,
-        eq?.name || item.equipmentName,
-        eq?.model || item.model || '—',
-        eq?.serialNumber || item.serialNumber || '—',
-        `${item.issuedQuantity} ${eq?.unit || 'шт'}`,
-      ];
-    }),
+    body: myItems.map((item, idx) => [
+      String(idx + 1),
+      item.inventoryNumber,
+      item.name,
+      item.model || '—',
+      item.serialNumber || '—',
+      `${item.quantity} ${item.unit}`,
+    ]),
     theme: 'grid',
     styles: {
       font: 'Roboto',
@@ -182,6 +275,20 @@ export async function exportIssueReceiptPdf(
   issuedBatch: { equipmentId: number; quantity: number }[],
   equipment: Equipment[]
 ): Promise<void> {
+  const resolvedBatch: ResolvedPdfRow[] = issuedBatch.map((item) => {
+    const eq = equipment.find((e) => e.id === item.equipmentId);
+    return {
+      inventoryNumber: (eq?.inventoryNumber || 'Б/Н').trim(),
+      name: (eq?.name || 'Оборудование').trim(),
+      model: (eq?.model || '').trim(),
+      serialNumber: (eq?.serialNumber || '').trim(),
+      quantity: item.quantity,
+      unit: eq?.unit || 'шт',
+    };
+  });
+
+  const mergedBatch = mergeResolvedRows(resolvedBatch);
+
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   const fontBase64 = await loadFont();
@@ -224,22 +331,19 @@ export async function exportIssueReceiptPdf(
   ].join('');
   doc.text(details, 18, 45);
 
-  const totalUnits = issuedBatch.reduce((s, it) => s + it.quantity, 0);
+  const totalUnits = mergedBatch.reduce((s, it) => s + it.quantity, 0);
 
   autoTable(doc, {
     startY: 55,
     head: [['№', 'Инв. №', 'Наименование', 'Модель', 'S/N', 'Кол-во']],
-    body: issuedBatch.map((item, idx) => {
-      const eq = equipment.find((e) => e.id === item.equipmentId);
-      return [
-        String(idx + 1),
-        eq?.inventoryNumber || 'Б/Н',
-        eq?.name || 'Оборудование',
-        eq?.model || '—',
-        eq?.serialNumber || '—',
-        `${item.quantity} ${eq?.unit || 'шт'}`,
-      ];
-    }),
+    body: mergedBatch.map((item, idx) => [
+      String(idx + 1),
+      item.inventoryNumber,
+      item.name,
+      item.model || '—',
+      item.serialNumber || '—',
+      `${item.quantity} ${item.unit}`,
+    ]),
     theme: 'grid',
     styles: {
       font: 'Roboto',
